@@ -480,6 +480,18 @@ h1, h2, h3 { font-family: 'Manrope', 'Avenir Next', sans-serif; }
 .home-grid .order-row.ready-order { color: #174c31; background: #e1f3e9 !important; }
 .table-pickup-notice { color: #653d0c; background: #fff2dc; border-color: #e9c58f; }
 .table-pickup-notice > span { color: #75400b; }
+.pickup-board-list { display: grid; gap: 11px; max-width: 850px; }
+.pickup-board-ticket { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+.pickup-board-ticket > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; color: #edf4ec; background: #293d33; }
+.pickup-board-ticket > header h2 { margin: 4px 0 0; font-size: 19px; }
+.pickup-board-ticket > header p { margin: 3px 0 0; color: #cbd7ce; font-size: 12px; }
+.pickup-board-ticket > header span { font-size: 11px; font-weight: 800; }
+.pickup-board-lines { padding: 4px 16px; }
+.pickup-board-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.pickup-board-line strong { display: block; font-size: 16px; }
+.pickup-board-line span { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.pickup-board-ticket > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 11px 16px; background: #f7f6f1; }
+.pickup-board-ticket button:disabled { opacity: .45; cursor: not-allowed; }
 .priority-badge { color: #75400b; background: #fff0df; }
 .priority-toggle { color: #75400b; }
 .flow-preparing { color: #654c00; background: #fff4cb; border-color: #e6d38b; }

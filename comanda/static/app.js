@@ -187,7 +187,7 @@ function renderReadyNotice() {
   }
   const readyTables = state.tables
     .filter((table) => table.status === "open")
-    .map((table) => ({ ...table, readyItems: table.items.filter((item) => item.status === "ready") }))
+    .map((table) => ({ ...table, readyItems: table.items.filter((item) => item.status === "ready" && !item.retrieved_at) }))
     .filter((table) => table.readyItems.length);
   const readyItems = readyTables.flatMap((table) => table.readyItems.map((item) => ({ table, item })));
 
@@ -294,6 +294,7 @@ function render() {
   if (activeView === "home") renderHome();
   if (activeView === "tables") renderTables();
   if (activeView === "table-detail") renderTableDetail();
+  if (activeView === "pickup") renderPickupBoard();
   if (activeView === "kitchen") renderKitchen();
   if (activeView === "statistics") renderStatistics();
   if (activeView === "menu") renderMenu();
@@ -444,12 +445,16 @@ function renderTableDetail() {
   const hasDraft = billableItems.some((item) => item.status === "draft");
   const sendButton = hasDraft ? `<button class="button button-primary" data-action="send-order" data-table-id="${escapeHtml(table.id)}">Enviar a cocina</button>` : "";
   const canPay = billableItems.length > 0 && !hasDraft && billableItems.every((item) => item.status === "ready");
-  const separateButton = billableItems.some((item) => item.status === "ready") ? `<button class="button button-primary" data-action="pay-items" data-table-id="${escapeHtml(table.id)}">Cobrar por separado</button>` : "";
-  const payButton = canPay ? `<button class="button button-secondary" data-action="pay-table" data-table-id="${escapeHtml(table.id)}">Cobrar ${money(tableTotal(table))}</button>` : "";
+  const separateButton = !table.registered_at && billableItems.some((item) => item.status === "ready") ? `<button class="button button-primary" data-action="pay-items" data-table-id="${escapeHtml(table.id)}">Cobrar por separado</button>` : "";
+  const canRegister = canPay && billableItems.every((item) => item.retrieved_at);
+  const payButton = canRegister && !table.registered_at ? `<button class="button button-secondary" data-action="register-table" data-table-id="${escapeHtml(table.id)}">Registrar en caja ${money(tableTotal(table))}</button>` : "";
+  const releaseButton = table.registered_at ? `<button class="button button-primary" data-action="release-table" data-table-id="${escapeHtml(table.id)}">Liberar mesa</button>` : "";
   const disabledPayMessage = !billableItems.length && table.items.length
     ? `<p class="order-meta">Agregá productos para armar el pedido.</p>`
     : billableItems.length && !canPay
       ? `<p class="order-meta">${hasDraft ? "Enviá los productos nuevos a cocina para cobrar." : "Podés cobrar cuando todos los productos estén listos."}</p>`
+      : canPay && !table.registered_at && !canRegister
+        ? `<p class="order-meta">Marcá los pedidos como retirados en la sección Retiro para registrarlos en caja.</p>`
       : "";
   const units = billableItems.reduce((sum, item) => sum + item.quantity, 0);
   const draftUnits = billableItems.filter((item) => item.status === "draft").reduce((sum, item) => sum + item.quantity, 0);
@@ -460,7 +465,7 @@ function renderTableDetail() {
       <label class="catalog-search"><span aria-hidden="true">⌕</span><input id="productSearch" type="search" placeholder="Buscar café, desayuno, bebida…" aria-label="Buscar productos" value="${escapeHtml(productSearch)}" autocomplete="off"></label>
       <div class="kiosk-browser"><nav class="kiosk-categories" aria-label="Categorías">${categoryButtons}</nav><div class="kiosk-products-area"><div class="catalog-label"><h3>${escapeHtml(activeCategory === "Todas" ? "Nuestra carta" : activeCategory)}</h3><span id="catalogCount">${dishes.length} productos</span></div><div class="kiosk-products" id="kioskProducts">${products}</div></div></div>
     </section>
-    <aside class="table-section section-panel kiosk-cart" id="tableOrder" aria-label="Pedido de la mesa"><div class="section-title"><div><p class="eyebrow">${escapeHtml(table.name)}</p><h2>Tu pedido <span class="cart-count">${units}</span></h2></div><span class="cart-symbol" aria-hidden="true">≡</span></div><div class="cart-progress"><span class="${hasDraft || !units ? "current" : ""}">1. Elegir</span><span class="${units && !hasDraft ? "current" : ""}">2. Cocina</span><span>3. Servir</span></div><div class="order-list">${orderRows}</div><footer class="cart-footer"><div class="cart-total"><span>Total de la mesa<small>${units} unidades${draftUnits ? ` · ${draftUnits} sin enviar` : ""}</small></span><strong>${money(tableTotal(table))}</strong></div><div class="dialog-actions">${disabledPayMessage}${sendButton}${payButton}${separateButton}</div><p class="cart-footnote">${hasDraft ? "Revisá el pedido y envialo a cocina." : units ? "Podés seguir agregando productos a esta mesa." : "Los productos que elijas aparecerán acá."}</p></footer></aside></div>
+    <aside class="table-section section-panel kiosk-cart" id="tableOrder" aria-label="Pedido de la mesa"><div class="section-title"><div><p class="eyebrow">${escapeHtml(table.name)}</p><h2>Tu pedido <span class="cart-count">${units}</span></h2></div><span class="cart-symbol" aria-hidden="true">≡</span></div><div class="cart-progress"><span class="${hasDraft || !units ? "current" : ""}">1. Elegir</span><span class="${units && !hasDraft ? "current" : ""}">2. Cocina</span><span>3. Servir</span></div><div class="order-list">${orderRows}</div><footer class="cart-footer"><div class="cart-total"><span>Total de la mesa<small>${units} unidades${draftUnits ? ` · ${draftUnits} sin enviar` : ""}</small></span><strong>${money(tableTotal(table))}</strong></div><div class="dialog-actions">${disabledPayMessage}${sendButton}${payButton}${releaseButton}${separateButton}</div><p class="cart-footnote">${table.registered_at ? "Cobro registrado en caja. Liberá la mesa cuando pidan la cuenta." : hasDraft ? "Revisá el pedido y envialo a cocina." : units ? "Podés seguir agregando productos a esta mesa." : "Los productos que elijas aparecerán acá."}</p></footer></aside></div>
     <button class="mobile-order-bar" data-action="view-order"><span>Ver pedido · ${units} unidades</span><strong>${money(tableTotal(table))} ↑</strong></button>
   </div>`;
   filterKioskProducts();
@@ -1086,6 +1091,8 @@ appRoot.addEventListener("click", async (event) => {
   if (actionButton.dataset.action === "pay-table") {
     if (window.confirm("¿Registrar el cobro y pasar la mesa a limpieza?")) await sendAction({ type: "table_paid", table_id: tableId }, "Cobro registrado. Mesa para limpiar.");
   }
+  if (actionButton.dataset.action === "register-table") await sendAction({ type: "table_registered", table_id: tableId }, "Cobro registrado en caja.");
+  if (actionButton.dataset.action === "release-table") await sendAction({ type: "table_release", table_id: tableId }, "Mesa enviada a limpieza.");
   if (actionButton.dataset.action === "clean-table") {
     const cleaned = await sendAction({ type: "table_clean", table_id: tableId }, "Mesa liberada.");
     if (cleaned) setView("tables");

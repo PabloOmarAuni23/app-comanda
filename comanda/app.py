@@ -823,10 +823,13 @@ def mutate_state(action):
                 guests = 1
             guests = max(1, min(guests, 30))
             table.update(status="open", opened_by=str(action.get("waiter", "Equipo")).strip()[:40] or "Equipo", opened_at=stamp, guests=guests, items=[], order_round=0)
+            table.pop("registered_at", None)
         elif action_type == "item_add":
             table = find_table()
             if table["status"] != "open":
                 raise ValueError("La mesa no está abierta.")
+            if table.get("registered_at"):
+                raise ValueError("La mesa ya fue registrada en caja. Liberala antes de cargar otro pedido.")
             dish = next((entry for entry in menu if entry["id"] == str(action.get("menu_id", "")) and entry["available"]), None)
             if dish is None:
                 raise ValueError("Ese producto ya no está disponible.")
@@ -988,14 +991,16 @@ def mutate_state(action):
                 raise ValueError("No se pudo actualizar la prioridad del grupo.")
             items_by_id = {item["id"]: item for item in table["items"]}
             selected_items = [items_by_id.get(str(item_id)) for item_id in item_ids]
-            if any(item is None or item["status"] not in {"sent", "preparing", "suspended"} for item in selected_items):
+            if any(item is None or item["status"] not in {"sent", "preparing", "suspended", "ready"} for item in selected_items):
                 raise ValueError("El grupo cambiÃ³. ActualizÃ¡ la cocina antes de continuar.")
             for item in selected_items:
                 item["priority"] = action.get("priority") is True
-        elif action_type in {"table_paid", "items_paid"}:
+        elif action_type in {"table_paid", "table_registered", "items_paid"}:
             table = find_table()
             if table["status"] != "open":
                 raise ValueError("La mesa no se puede cobrar en este estado.")
+            if table.get("registered_at"):
+                raise ValueError("Esta mesa ya fue registrada en caja.")
             billable_items = [item for item in table["items"] if item["status"] != "canceled"]
             if not billable_items:
                 raise ValueError("No hay productos activos para cobrar.")
@@ -1039,6 +1044,11 @@ def mutate_state(action):
                 billable_items = charged_items
             if any(item["status"] != "ready" for item in billable_items):
                 raise ValueError("Esperá a que los productos seleccionados estén listos antes de cobrar.")
+            if action_type == "table_registered":
+                if table.get("registered_at"):
+                    raise ValueError("Esta mesa ya fue registrada en caja.")
+                if any(not item.get("retrieved_at") for item in billable_items):
+                    raise ValueError("Marcá todos los productos como retirados antes de registrar en caja.")
             for item in billable_items:
                 name = str(item.get("name", "")).strip()
                 quantity = int(item.get("quantity", 0) or 0)
@@ -1057,10 +1067,17 @@ def mutate_state(action):
                 "paid_at": stamp,
                 "items": [dict(item) for item in billable_items],
             })
-            if remaining_items is not None and any(item["status"] != "canceled" for item in remaining_items):
+            if action_type == "table_registered":
+                table["registered_at"] = stamp
+            elif remaining_items is not None and any(item["status"] != "canceled" for item in remaining_items):
                 table["items"] = remaining_items
             else:
                 table.update(status="cleaning", paid_at=stamp)
+        elif action_type == "table_release":
+            table = find_table()
+            if table["status"] != "open" or not table.get("registered_at"):
+                raise ValueError("Registrá primero el cobro en caja para mandar la mesa a limpieza.")
+            table.update(status="cleaning", paid_at=stamp)
         elif action_type == "shift_start":
             shift = str(action.get("shift", ""))
             if shift not in {"morning", "afternoon"}:
@@ -1108,6 +1125,7 @@ def mutate_state(action):
             if table["status"] != "cleaning":
                 raise ValueError("La mesa todavía no está lista para limpiar.")
             table.update(status="free", opened_by="", opened_at=None, paid_at=None, guests=None, items=[])
+            table.pop("registered_at", None)
         elif action_type == "menu_add":
             name = str(action.get("name", "")).strip()[:80]
             category = str(action.get("category", "")).strip()[:40]

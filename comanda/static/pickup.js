@@ -18,6 +18,45 @@ render = function () {
   renderPickupState();
 };
 
+let pickupPriorityFirst = false;
+
+function renderPickupBoard() {
+  if (!state || !["mozo", "barra"].includes(currentRole)) return;
+  const tickets = state.tables
+    .filter((table) => table.status === "open")
+    .map((table) => ({ ...table, readyItems: table.items.filter((item) => item.status === "ready") }))
+    .filter((table) => table.readyItems.length || table.registered_at)
+    .sort((left, right) => {
+      const leftPriority = left.readyItems.some((item) => item.priority);
+      const rightPriority = right.readyItems.some((item) => item.priority);
+      if (pickupPriorityFirst && leftPriority !== rightPriority) return rightPriority - leftPriority;
+      const firstReady = (table) => Math.min(...table.readyItems.map((item) => Date.parse(item.sent_at || item.ready_at || "") || 0));
+      return firstReady(left) - firstReady(right);
+    });
+  const cards = tickets.map((table) => {
+    const groups = new Map();
+    table.readyItems.forEach((item) => {
+      const detail = [itemModifierText(item), item.note || ""].filter(Boolean).join(" · ");
+      const key = `${item.name}|${detail}`;
+      const group = groups.get(key) || { name: item.name, detail, quantity: 0, items: [] };
+      group.quantity += item.quantity;
+      group.items.push(item);
+      groups.set(key, group);
+    });
+    const lines = [...groups.values()].map((group) => {
+      const retrieved = group.items.every((item) => item.retrieved_at);
+      return `<div class="pickup-board-line"><div><strong>${group.quantity} × ${escapeHtml(group.name)}</strong>${group.detail ? `<span>${escapeHtml(group.detail)}</span>` : ""}</div><button class="button button-small ${retrieved ? "button-secondary" : "button-primary"}" data-action="pickup-retrieve-group" data-table-id="${escapeHtml(table.id)}" data-item-ids="${group.items.filter((item) => !item.retrieved_at).map((item) => escapeHtml(item.id)).join(",")}" ${retrieved ? "disabled" : ""}>${retrieved ? "Retirado ✓" : "Retirado"}</button></div>`;
+    }).join("");
+    const billableItems = table.items.filter((item) => item.status !== "canceled");
+    const allRetrieved = billableItems.length > 0 && billableItems.every((item) => item.status === "ready" && item.retrieved_at);
+    const priorityItems = table.readyItems.filter((item) => !item.priority).map((item) => item.id);
+    const tableUrlAction = table.registered_at ? `<button class="button button-primary" data-action="release-table" data-table-id="${escapeHtml(table.id)}">Liberar mesa</button>` : `<button class="button button-secondary" data-action="register-table" data-table-id="${escapeHtml(table.id)}" ${!allRetrieved ? "disabled" : ""}>Registrar en caja</button>`;
+    const time = Math.min(...table.readyItems.map((item) => Date.parse(item.ready_at || item.sent_at || "") || 0));
+    return `<article class="pickup-board-ticket"><header><div><span>${time ? new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit" }).format(new Date(time)) : "--:--"}</span><h2>${escapeHtml(table.name)}</h2><p>Atiende ${escapeHtml(table.opened_by || "Equipo")}</p></div><strong>${money(tableTotal(table))}</strong></header><div class="pickup-board-lines">${lines || `<p class="order-meta">Pedido registrado en caja.</p>`}</div><footer><button class="button button-small button-secondary" data-action="pickup-priority-table" data-table-id="${escapeHtml(table.id)}" data-item-ids="${priorityItems.map(escapeHtml).join(",")}" ${!priorityItems.length ? "disabled" : ""}>Prioridad ↑</button>${tableUrlAction}</footer></article>`;
+  }).join("");
+  appRoot.innerHTML = `<div class="page-heading"><div><p class="eyebrow">Salón</p><h1>Pedidos para retirar</h1><p>Los pedidos terminados aparecen primero por orden de llegada.</p></div><button class="button button-secondary" data-action="pickup-priority-order">${pickupPriorityFirst ? "Orden de llegada" : "Prioridad primero ↑"}</button></div><div class="pickup-board-list">${cards || `<section class="section-panel"><div class="empty-state"><h2>No hay pedidos listos</h2><p>Las comandas terminadas por cocina van a aparecer acá.</p></div></section>`}</div>`;
+}
+
 function elapsedMinutes(timestamp) {
   const start = Date.parse(timestamp || "");
   return Number.isFinite(start) ? Math.max(0, Math.floor((Date.now() - start) / 60000)) : null;
@@ -220,6 +259,25 @@ readyNoticeElement.addEventListener("click", (event) => {
 });
 
 appRoot.addEventListener("click", async (event) => {
+  const groupedPickup = event.target.closest('[data-action="pickup-retrieve-group"]');
+  if (groupedPickup) {
+    for (const itemId of groupedPickup.dataset.itemIds.split(",").filter(Boolean)) {
+      const saved = await sendAction({ type: "item_mark_retrieved", table_id: groupedPickup.dataset.tableId, item_id: itemId, waiter: waiterInput.value.trim() || "Equipo" }, "Pedido marcado como retirado.");
+      if (!saved) break;
+    }
+    return;
+  }
+  const priorityTable = event.target.closest('[data-action="pickup-priority-table"]');
+  if (priorityTable) {
+    const ids = priorityTable.dataset.itemIds.split(",").filter(Boolean);
+    if (ids.length) await sendAction({ type: "item_priority_bulk", table_id: priorityTable.dataset.tableId, item_ids: ids, priority: true }, "Pedido marcado como prioridad.");
+    return;
+  }
+  if (event.target.closest('[data-action="pickup-priority-order"]')) {
+    pickupPriorityFirst = !pickupPriorityFirst;
+    renderPickupBoard();
+    return;
+  }
   const button = event.target.closest('[data-action="item-mark-retrieved"]');
   if (!button) return;
   await sendAction({
