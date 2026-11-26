@@ -122,6 +122,9 @@ h1, h2, h3 { font-family: 'Manrope', 'Avenir Next', sans-serif; }
 .order-name { font-weight: 700; font-size: 13px; }
 .order-note, .order-meta { color: var(--muted); font-size: 11px; }
 .order-note { margin-top: 4px; }
+.order-modifiers, .order-kitchen-note { margin-left: 12px; padding-left: 9px; border-left: 2px solid #d8ddd4; line-height: 1.55; }
+.order-modifiers { color: var(--ink); }
+.order-kitchen-note { color: var(--muted); }
 .order-elapsed { margin-top: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .order-clock.clock-on-time { color: #79e6a8; background: #123024; border-color: #1f5a41; }
 .order-clock.clock-delayed { color: #ffd566; background: #3a3008; border-color: #6b5a12; }

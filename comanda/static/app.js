@@ -52,7 +52,7 @@ function itemModifierLines(item) {
 }
 
 function itemModifierSummary(item) {
-  return itemModifierLines(item).join(" · ");
+  return itemModifierLines(item).map((line) => `• ${line}`).join("<br>");
 }
 
 function itemModifierText(item) {
@@ -440,7 +440,7 @@ function renderTableDetail() {
     const controls = canceled
       ? `<button class="button button-secondary button-small" data-action="item-cancel" data-table-id="${escapeHtml(table.id)}" data-item-id="${escapeHtml(item.id)}">Reactivar</button>`
       : `<button class="button button-secondary button-small" data-action="item-edit" data-table-id="${escapeHtml(table.id)}" data-item-id="${escapeHtml(item.id)}">Editar</button><button class="button button-danger button-small" data-action="item-cancel" data-table-id="${escapeHtml(table.id)}" data-item-id="${escapeHtml(item.id)}">Cancelar</button>`;
-    return `<div class="order-row ${item.status === "ready" ? "ready-order" : ""} ${canceled ? "canceled-order" : ""}"><div><div class="order-name">${item.quantity} × ${escapeHtml(item.name)}</div>${itemModifierSummary(item) ? `<div class="order-note">${itemModifierSummary(item)}</div>` : ""}${item.note ? `<div class="order-note">${escapeHtml(item.note)}</div>` : ""}<div class="order-meta">${item.status === "draft" ? `Agregado por ${escapeHtml(item.added_by)}` : `Tomado por ${escapeHtml(item.added_by)}`}</div><div class="order-controls">${controls}</div></div><span class="status ${item.status}">${item.status === "ready" ? "Listo para retirar" : statusLabel(item.status)}</span><span class="order-price">${money(canceled ? 0 : item.price * item.quantity)}</span></div>`;
+    return `<div class="order-row ${item.status === "ready" ? "ready-order" : ""} ${canceled ? "canceled-order" : ""}"><div><div class="order-name">${item.quantity} × ${escapeHtml(item.name)}</div>${itemModifierSummary(item) ? `<div class="order-note order-modifiers">${itemModifierSummary(item)}</div>` : ""}${item.note ? `<div class="order-note order-kitchen-note">• Nota: ${escapeHtml(item.note).replace(/\n/g, "<br>")}</div>` : ""}<div class="order-meta">${item.status === "draft" ? `Agregado por ${escapeHtml(item.added_by)}` : `Tomado por ${escapeHtml(item.added_by)}`}</div><div class="order-controls">${controls}</div></div><span class="status ${item.status}">${item.status === "ready" ? "Listo para retirar" : statusLabel(item.status)}</span><span class="order-price">${money(canceled ? 0 : item.price * item.quantity)}</span></div>`;
   }).join("") : `<div class="empty-state"><div class="empty-mark">＋</div><h2>La mesa está abierta</h2><p>Agregá productos de la carta para empezar.</p></div>`;
   const hasDraft = billableItems.some((item) => item.status === "draft");
   const sendButton = hasDraft ? `<button class="button button-primary" data-action="send-order" data-table-id="${escapeHtml(table.id)}">Enviar a cocina</button>` : "";
@@ -1204,7 +1204,7 @@ if ("serviceWorker" in navigator) {
     if (hadController) window.location.reload();
     hadController = true;
   });
-  navigator.serviceWorker.register("/sw.js?v=49", { updateViaCache: "none" }).catch(() => {});
+  navigator.serviceWorker.register("/sw.js?v=50", { updateViaCache: "none" }).catch(() => {});
 }
 loadState(true);
 setInterval(() => loadState(), 2200);
