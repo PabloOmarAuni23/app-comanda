@@ -94,6 +94,14 @@ instance\comanda.sqlite3
 
 No borrar ese archivo. Ahi estan las mesas, pedidos, carta y cierres.
 
+## Actualizar la carta
+
+La app lee la carta desde `menu.xlsx`, en la hoja `carta-plantilla`. Para actualizarla, reemplazá ese archivo en GitHub por la versión nueva y desplegá esos cambios. En Render, esto puede ocurrir automáticamente si el servicio tiene activado el despliegue automático.
+
+La hoja necesita las columnas `titulo_seccion`, `producto`, `descripcion` y `precio`, como el archivo de ejemplo. Las secciones crean las categorías de la app. Las filas con precio `-` quedan pausadas y se muestran como **Consultar** hasta que se cargue un precio. La app revisa el archivo cada 30 segundos y conserva la última carta válida si el Excel nuevo tiene un formato incorrecto.
+
+No se necesita configurar Google Cloud ni compartir credenciales. Los cambios de precios en pedidos ya cargados no alteran el precio registrado en esos pedidos.
+
 ## Si Windows muestra una alerta de firewall
 
 Permitir el acceso de Python en redes privadas. Si no se permite, la computadora puede abrir la app, pero los telefonos/tablets quizas no puedan entrar.

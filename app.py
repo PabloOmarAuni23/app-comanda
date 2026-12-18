@@ -3,6 +3,8 @@ import os
 import re
 import sqlite3
 import uuid
+import time
+from threading import Lock
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +14,12 @@ from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 DATABASE_PATH = Path(os.environ.get("DATABASE_PATH", "instance/comanda.sqlite3"))
+MENU_FILE = Path(os.environ.get("MENU_FILE", Path(__file__).with_name("menu.xlsx")))
+MENU_SHEET_NAME = os.environ.get("MENU_SHEET_NAME", "carta-plantilla")
+MENU_SYNC_SECONDS = 30
+_sheet_sync_lock = Lock()
+_last_menu_sync = 0.0
+_last_menu_mtime = None
 
 
 def now_iso():
@@ -103,7 +111,89 @@ def read_state():
     state = json.loads(row["document"])
     state.setdefault("pending_sales", [])
     state.setdefault("sales_closures", [])
+    sync_menu_file()
+    if MENU_FILE.exists():
+        with closing(connect_db()) as connection, connection:
+            row = connection.execute("SELECT document, updated_at FROM app_state WHERE id = 1").fetchone()
+        state = json.loads(row["document"])
     return state, row["updated_at"]
+
+
+def _read_excel_menu():
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(MENU_FILE, data_only=True, read_only=True)
+    if MENU_SHEET_NAME not in workbook.sheetnames:
+        raise ValueError(f"No existe la hoja '{MENU_SHEET_NAME}' en {MENU_FILE.name}.")
+    rows = workbook[MENU_SHEET_NAME].iter_rows(values_only=True)
+    headers = [str(value or "").strip().lower() for value in next(rows, ())]
+    columns = {name: index for index, name in enumerate(headers)}
+    required = {"titulo_seccion", "producto", "descripcion", "precio"}
+    if not required.issubset(columns):
+        raise ValueError("La hoja debe tener las columnas titulo_seccion, producto, descripcion y precio.")
+
+    def cell(row, name):
+        index = columns[name]
+        return row[index] if index < len(row) else None
+
+    items = []
+    category = ""
+    for row in rows:
+        title = str(cell(row, "titulo_seccion") or "").strip()
+        section_id = str(cell(row, "seccion_id") or "").strip().lower() if "seccion_id" in columns else ""
+        if title:
+            category = title
+        if section_id == "ajustes":
+            category = ""
+            continue
+        name = str(cell(row, "producto") or "").strip()
+        if not name or not category:
+            continue
+        raw_price = cell(row, "precio")
+        if raw_price is None or str(raw_price).strip() in {"", "-"}:
+            price, available = 0, False
+        else:
+            price = int(float(str(raw_price).replace("$", "").replace(" ", "").replace(",", ".")))
+            if price < 0:
+                continue
+            available = True
+        description = str(cell(row, "descripcion") or "").strip()[:120]
+        items.append({"name": name, "description": description, "category": category,
+                      "price": price, "available": available})
+    workbook.close()
+    if not items:
+        raise ValueError("No se encontraron productos en la hoja de carta.")
+    return items
+
+
+def sync_menu_file(force=False):
+    """Refresh the persisted menu from the Excel file tracked in the repository."""
+    global _last_menu_sync, _last_menu_mtime
+    with _sheet_sync_lock:
+        now = time.monotonic()
+        if not force and now - _last_menu_sync < MENU_SYNC_SECONDS:
+            return
+        _last_menu_sync = now
+        try:
+            mtime = MENU_FILE.stat().st_mtime_ns
+            if not force and mtime == _last_menu_mtime:
+                return
+            incoming = _read_excel_menu()
+            with closing(connect_db()) as connection, connection:
+                row = connection.execute("SELECT document FROM app_state WHERE id = 1").fetchone()
+                state = json.loads(row["document"])
+                previous = {normalize_menu_name(item.get("name")): item for item in state.get("menu", [])}
+                menu = []
+                for item in incoming:
+                    old = previous.get(normalize_menu_name(item["name"]), {})
+                    menu.append({**item, "id": old.get("id") or str(uuid.uuid4()),
+                                 **({"modifier_groups": old["modifier_groups"]} if old.get("modifier_groups") else {})})
+                state["menu"] = menu
+                connection.execute("UPDATE app_state SET document = ?, updated_at = ? WHERE id = 1",
+                                   (json.dumps(state, ensure_ascii=False), now_iso()))
+            _last_menu_mtime = mtime
+        except Exception as error:
+            app.logger.warning("No se pudo actualizar la carta desde %s; se conserva la última versión: %s", MENU_FILE, error)
 
 
 def mutate_state(action):
