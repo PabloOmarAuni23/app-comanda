@@ -234,11 +234,24 @@ def mutate_state(action):
             if dish is None:
                 raise ValueError("Ese producto ya no está disponible.")
             quantity = max(1, min(int(action.get("quantity", 1)), 99))
-            table["items"].append({
-                "id": str(uuid.uuid4()), "menu_id": dish["id"], "name": dish["name"], "price": dish["price"],
-                "quantity": quantity, "note": str(action.get("note", "")).strip()[:240], "status": "draft", "added_by": str(action.get("waiter", "Equipo")).strip()[:40] or "Equipo",
-                "priority": action.get("priority") is True, "created_at": stamp, "sent_at": None,
-            })
+            extra_ids = action.get("extra_menu_ids", [])
+            if not isinstance(extra_ids, list) or len(extra_ids) > 5:
+                raise ValueError("Las opciones adicionales no son vÃ¡lidas.")
+            extras = []
+            for extra_id in extra_ids:
+                extra = next((entry for entry in menu if entry["id"] == str(extra_id) and entry["available"]), None)
+                if extra is None:
+                    raise ValueError("Una bebida adicional ya no estÃ¡ disponible.")
+                extras.append(extra)
+            added_by = str(action.get("waiter", "Equipo")).strip()[:40] or "Equipo"
+            item_details = [(dish, str(action.get("note", "")).strip()[:240])]
+            item_details.extend((extra, "Agregado con " + dish["name"]) for extra in extras)
+            for selected_dish, note in item_details:
+                table["items"].append({
+                    "id": str(uuid.uuid4()), "menu_id": selected_dish["id"], "name": selected_dish["name"], "price": selected_dish["price"],
+                    "quantity": quantity, "note": note, "status": "draft", "added_by": added_by,
+                    "priority": action.get("priority") is True, "created_at": stamp, "sent_at": None,
+                })
         elif action_type == "order_send":
             table = find_table()
             pending = [item for item in table["items"] if item["status"] == "draft"]

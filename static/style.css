@@ -298,6 +298,10 @@ body { background: #f4f0e9; }
 .dialog-heading h2 { margin: 0; font-size: 20px; }
 .dialog-heading .eyebrow { margin-bottom: 5px; }
 .dialog-field { display: grid; gap: 6px; margin: 13px 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.order-wizard-prompt { margin: 12px 0; color: var(--ink); font-size: 15px; line-height: 1.5; }
+.order-wizard-summary { margin: 10px 0 16px; padding: 11px 13px; border-radius: 8px; background: #f3f0e7; color: var(--ink); }
+.order-wizard-summary p { margin: 0 0 6px; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.order-wizard-summary ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
 .dialog-field input, .dialog-field textarea, .dialog-field select { width: 100%; min-height: 42px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 5px; outline: 0; color: var(--ink); background: white; font-size: 14px; }
 .dialog-field textarea { min-height: 78px; resize: vertical; }
 .dialog-field input:focus, .dialog-field textarea:focus, .dialog-field select:focus { border-color: #67917a; box-shadow: 0 0 0 3px rgba(73,121,91,.12); }

@@ -501,8 +501,109 @@ function showProductDialog(dish = null) {
 }
 
 function showAddItemDialog(table, dish) {
-  const body = `<div class="dialog-product-line"><strong>${escapeHtml(dish.name)}</strong><span>${money(dish.price)} c/u</span></div><label class="dialog-field">Cantidad<div class="quantity-stepper"><button class="quantity-step" type="button" data-quantity-step="-1" aria-label="Disminuir cantidad">−</button><input name="quantity" type="number" min="1" max="99" value="1" inputmode="none" readonly aria-live="polite" required><button class="quantity-step" type="button" data-quantity-step="1" aria-label="Aumentar cantidad">+</button></div></label><label class="priority-field"><input name="priority" type="checkbox"><span>Prioridad</span><small>Preparación rápida</small></label><label class="dialog-field">Variantes o indicaciones para cocina<textarea name="note" maxlength="240" placeholder="Ej.: café con leche\nTortilla gruesa\nLeche bien caliente"></textarea></label>`;
-  showDialog({ eyebrow: `${table.name} · ${table.opened_by}`, title: dish.name, body, submitLabel: "Agregar al pedido", onSubmit: (data) => sendAction({ type: "item_add", table_id: table.id, menu_id: dish.id, quantity: data.quantity, note: data.note, priority: data.priority === "on", waiter: waiterInput.value.trim() || table.opened_by }, `${dish.name} agregado.`) });
+  const category = String(dish.category || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const description = String(dish.description || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const productName = String(dish.name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const isCombo = category.includes("desayun") || category.includes("momentos") || productName.startsWith("momento ");
+  const available = state.menu.filter((entry) => entry.available);
+  const isInfusion = (entry) => {
+    const text = `${entry.name} ${entry.category}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return /cafeteria|bebidas calientes|cafe|te |mate cocido|submarino|capuchino|chocolatada/.test(text);
+  };
+  const infusions = available.filter(isInfusion);
+  const isInfusionOrder = isInfusion(dish);
+  const accompaniments = available.filter((entry) => String(entry.category || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes("acompanar"));
+  const beverages = available.filter((entry) => {
+    const text = String(entry.name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return /agua|gaseosa|soda/.test(text);
+  });
+  const orangeJuice = available.find((entry) => String(entry.name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes("jugo de naranja"));
+  const steps = [];
+  if (isCombo && infusions.length && (category.includes("desayun") || /infusion|cafe|te |mate cocido|submarino|capuchino/.test(`${description} ${productName}`))) {
+    steps.push({ key: "infusion", title: "Elegí la infusión", prompt: "¿Qué infusión preparamos? Está incluida en el combo.", options: infusions.map((entry) => ({ value: entry.name, label: entry.name })) });
+  }
+  if (isCombo && category.includes("desayun")) {
+    const breadOptions = productName.includes("avocado")
+      ? ["Lactal blanco", "Lactal negro / integral", "Pan de campo", "Tortilla", "Pan francés", "Bollito", "Bollo de rescoldo"]
+      : productName.includes("clasico")
+        ? ["Dos medialunas", "Tortillas", "Bollito", "Bollo de rescoldo", "Factura", "Otra opción (aclarar en comentarios)"]
+        : ["Como figura en la carta", "Lactal blanco", "Lactal negro / integral", "Pan de campo", "Tortilla", "Pan francés", "Bollito", "Bollo de rescoldo", "Otra opción (aclarar en comentarios)"];
+    steps.push({ key: "acompanamiento", title: productName.includes("avocado") ? "Elegí el pan" : "Elegí el acompañamiento", prompt: productName.includes("avocado") ? "¿Con qué pan servimos el avocado?" : "¿Con qué pan o acompañamiento lo preparamos?", options: breadOptions.map((value) => ({ value, label: value })) });
+  }
+  if (!isCombo && isInfusionOrder && accompaniments.length) {
+    steps.push({ key: "acompanamiento", title: "Algo para acompañar", prompt: "¿Querés agregar algo para acompañar la infusión? Se cobra al precio de la carta.", options: [{ value: "__none", label: "No agregar acompañamiento", noNote: true }, ...accompaniments.map((entry) => ({ value: entry.id, label: `${entry.name} (+${money(entry.price)})`, extraId: entry.id }))] });
+  }
+  if (isCombo || isInfusionOrder) {
+    const juiceIncluded = isCombo && (description.includes("jugo") || productName.includes("clasico") || productName.includes("avocado"));
+    if (orangeJuice) {
+      steps.push({
+        key: "jugo",
+        title: "Jugo de naranja",
+        prompt: juiceIncluded ? "El combo lo incluye. ¿Lo servimos?" : "¿Querés agregar jugo de naranja? Se suma al precio de la carta.",
+        options: juiceIncluded
+          ? [{ value: "Con jugo de naranja", label: "Sí, con jugo" }, { value: "Sin jugo de naranja", label: "No, sin jugo" }]
+          : [{ value: "__none", label: "No agregar", noNote: true }, { value: orangeJuice.id, label: `Agregar jugo de naranja (+${money(orangeJuice.price)})`, extraId: orangeJuice.id }],
+      });
+    }
+    if (beverages.length) {
+      steps.push({ key: "bebida", title: "Agua o gaseosa", prompt: "¿Querés agregar agua o gaseosa? Se cobra al precio de la carta.", options: [{ value: "__none", label: "No agregar bebida", noNote: true }, ...beverages.map((entry) => ({ value: entry.id, label: `${entry.name} (+${money(entry.price)})`, extraId: entry.id }))] });
+    }
+  }
+
+  if (!steps.length) {
+    const body = `<div class="dialog-product-line"><strong>${escapeHtml(dish.name)}</strong><span>${money(dish.price)} c/u</span></div><label class="dialog-field">Cantidad<div class="quantity-stepper"><button class="quantity-step" type="button" data-quantity-step="-1" aria-label="Disminuir cantidad">−</button><input name="quantity" type="number" min="1" max="99" value="1" inputmode="none" readonly aria-live="polite" required><button class="quantity-step" type="button" data-quantity-step="1" aria-label="Aumentar cantidad">+</button></div></label><label class="priority-field"><input name="priority" type="checkbox"><span>Prioridad</span><small>Preparación rápida</small></label><label class="dialog-field">Comentarios para cocina<textarea name="note" maxlength="240" placeholder="Ej.: sin azúcar, leche bien caliente"></textarea></label>`;
+    showDialog({ eyebrow: `${table.name} · ${table.opened_by}`, title: dish.name, body, submitLabel: "Agregar al pedido", onSubmit: (data) => sendAction({ type: "item_add", table_id: table.id, menu_id: dish.id, quantity: data.quantity, note: data.note, priority: data.priority === "on", waiter: waiterInput.value.trim() || table.opened_by }, `${dish.name} agregado.`) });
+    return;
+  }
+
+  const answers = {};
+  let currentStep = 0;
+  const renderWizard = () => {
+    const isFinal = currentStep >= steps.length;
+    const step = steps[currentStep];
+    const progress = isFinal ? "Último paso" : `Paso ${currentStep + 1} de ${steps.length + 1}`;
+    const selectedSummary = steps.slice(0, currentStep).map((entry) => answers[entry.key] ? `<li><strong>${escapeHtml(entry.title)}:</strong> ${escapeHtml(answers[entry.key])}</li>` : "").join("");
+    document.querySelector("#dialogEyebrow").textContent = `${table.name} · ${progress}`;
+    document.querySelector("#dialogTitle").textContent = isFinal ? "Comentarios y prioridad" : step.title;
+    const stepsMarkup = selectedSummary ? `<div class="order-wizard-summary"><p>Elegido hasta ahora</p><ul>${selectedSummary}</ul></div>` : "";
+    const stepMarkup = isFinal
+      ? `<div class="dialog-product-line"><strong>${escapeHtml(dish.name)}</strong><span>${money(dish.price)} c/u</span></div><label class="dialog-field">Cantidad<div class="quantity-stepper"><button class="quantity-step" type="button" data-quantity-step="-1" aria-label="Disminuir cantidad">−</button><input name="quantity" type="number" min="1" max="99" value="1" inputmode="none" readonly aria-live="polite" required><button class="quantity-step" type="button" data-quantity-step="1" aria-label="Aumentar cantidad">+</button></div></label><label class="priority-field"><input name="priority" type="checkbox"><span>Prioridad</span><small>Marcar solo si necesita preparación rápida</small></label><label class="dialog-field">Comentarios para cocina<textarea name="comment" maxlength="240" placeholder="Ej.: sin azúcar, leche bien caliente"></textarea></label>`
+      : `${stepsMarkup}<p class="order-wizard-prompt">${escapeHtml(step.prompt)}</p><label class="dialog-field">${escapeHtml(step.title)}<select name="wizard-choice" required>${step.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join("")}</select></label>`;
+    dialogBody.innerHTML = isFinal ? `${stepsMarkup}${stepMarkup}` : stepMarkup;
+    if (!isFinal) {
+      const select = dialogBody.querySelector('select[name="wizard-choice"]');
+      const previousChoice = step.options.find((option) => option.label === answers[step.key]);
+      if (select && previousChoice) select.value = previousChoice.value;
+    }
+    const backButton = currentStep > 0 ? `<button class="button button-secondary" type="button" data-wizard-back>Volver</button>` : "";
+    dialogActions.innerHTML = `<button class="button button-secondary" type="button" data-close-dialog>Cancelar</button>${backButton}<button class="button button-primary" type="submit">${isFinal ? "Agregar al pedido" : "Continuar"}</button>`;
+    dialogActions.querySelector("[data-wizard-back]")?.addEventListener("click", () => {
+      currentStep = Math.max(0, currentStep - 1);
+      renderWizard();
+    });
+  };
+  dialogForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const data = new FormData(dialogForm);
+    if (currentStep < steps.length) {
+      const step = steps[currentStep];
+      const option = step.options.find((entry) => entry.value === data.get("wizard-choice"));
+      answers[step.key] = option?.noNote ? "" : option?.label || "";
+      if (option?.extraId) answers[`${step.key}_extra`] = option.extraId;
+      currentStep += 1;
+      renderWizard();
+      dialogBody.querySelector("select")?.focus();
+      return;
+    }
+    const comments = String(data.get("comment") || "").trim();
+    const notes = steps.map((step) => answers[step.key] ? `${step.title}: ${answers[step.key]}` : "").filter(Boolean);
+    if (comments) notes.push(`Comentario: ${comments}`);
+    const extraIds = [...new Set(Object.entries(answers).filter(([key]) => key.endsWith("_extra")).map(([, value]) => value))];
+    const ok = await sendAction({ type: "item_add", table_id: table.id, menu_id: dish.id, quantity: data.get("quantity"), note: notes.join(" · "), extra_menu_ids: extraIds, priority: data.get("priority") === "on", waiter: waiterInput.value.trim() || table.opened_by }, `${dish.name} agregado con sus opciones.`);
+    if (ok) dialog.close();
+  };
+  renderWizard();
+  if (!dialog.open) dialog.showModal();
 }
 
 function setView(view) {
